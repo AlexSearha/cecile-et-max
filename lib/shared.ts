@@ -9,8 +9,10 @@ export type AgeGroup = (typeof AGE_GROUPS)[number];
 export const isAgeGroup = (v: unknown): v is AgeGroup =>
   typeof v === "string" && (AGE_GROUPS as readonly string[]).includes(v);
 
-/** Les 0-3 ans dorment gratuitement. */
-export const paysForSleep = (ageGroup: AgeGroup | null) => ageGroup !== "0-3";
+/** Les 0-3 ans dorment gratuitement, ainsi que les personnes dont le dodo est offert par les mariés. */
+export const paysForSleep = (ageGroup: AgeGroup | null, sleepCovered = false) => ageGroup !== "0-3" && !sleepCovered;
+
+export const DIET_MAX = 200;
 
 export const ageLabel = (ageGroup: AgeGroup | null) => (ageGroup ? `Enfant ${ageGroup} ans` : "Adulte");
 

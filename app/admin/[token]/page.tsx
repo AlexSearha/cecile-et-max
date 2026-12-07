@@ -15,28 +15,15 @@ import {
 import { AGE_GROUPS, paysForSleep, type AgeGroup } from "@/lib/shared";
 import { isValidToken } from "@/lib/admin";
 import { wedding } from "@/lib/config";
-import {
-  AddGroupsForm,
-  DeleteMessage,
-  GroupActions,
-  GuestRow,
-  VendorForm,
-  VendorRow,
-} from "../admin-forms";
+import { AddGroupsForm, DeleteMessage, GroupActions, GuestRow, VendorForm, VendorRow } from "../admin-forms";
+import { toggleSleepCoveredAction } from "../actions";
 import { FloralCorner } from "../../florals";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = {
-  title: "Espace des mariés",
-  robots: { index: false, follow: false },
-};
+export const metadata: Metadata = { title: "Espace des mariés", robots: { index: false, follow: false } };
 
 const fmtDateTime = (d: string) =>
-  new Date(d).toLocaleString("fr-FR", {
-    dateStyle: "short",
-    timeStyle: "short",
-    timeZone: "Europe/Paris",
-  });
+  new Date(d).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Paris" });
 
 function Status({ g }: { g: Guest }) {
   if (!g.response) return <span className="tag tag-wait">En attente</span>;
@@ -47,30 +34,16 @@ function Status({ g }: { g: Guest }) {
   );
 }
 
-export default async function AdminPage({
-  params,
-}: {
-  params: Promise<{ token: string }>;
-}) {
+export default async function AdminPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
   if (!isValidToken(token)) notFound(); // lien invalide = page 404
 
-  const [rawGroups, messages, vendors] = await Promise.all([
-    listGroups(),
-    listMessages(),
-    listVendors(),
-  ]);
+  const [rawGroups, messages, vendors] = await Promise.all([listGroups(), listMessages(), listVendors()]);
   const groups = rawGroups
-    .map((g) => ({
-      ...g,
-      name: foyerName(g),
-      kind: groupType(g),
-      fam: groupFamily(g),
-    }))
+    .map((g) => ({ ...g, name: foyerName(g), kind: groupType(g), fam: groupFamily(g) }))
     .sort(
       (a, b) =>
-        (a.fam ?? "\uffff").localeCompare(b.fam ?? "\uffff", "fr") ||
-        a.name.localeCompare(b.name, "fr"),
+        (a.fam ?? "\uffff").localeCompare(b.fam ?? "\uffff", "fr") || a.name.localeCompare(b.name, "fr"),
     );
   const families = familyNames(rawGroups);
 
@@ -82,84 +55,69 @@ export default async function AdminPage({
     else blocks.push({ fam: g.fam, foyers: [g] });
   }
 
-  const full = groups
-    .filter((g) => g.kind === "full")
-    .flatMap((g) => g.members);
+  const full = groups.filter((g) => g.kind === "full").flatMap((g) => g.members);
   const vin = groups.filter((g) => g.kind === "vin").flatMap((g) => g.members);
   const answered = full.filter((g) => g.response);
   const present = answered.filter((g) => g.response?.attending);
   const kids = present.filter((g) => g.response?.ageGroup);
   const sleeping = present.filter((g) => g.response?.sleepsOnSite);
-  const paying = sleeping.filter((g) =>
-    paysForSleep(g.response?.ageGroup ?? null),
-  ).length;
+  const paying = sleeping.filter((g) => paysForSleep(g.response?.ageGroup ?? null, g.sleepCovered)).length;
+  const covered = sleeping.filter((g) => g.sleepCovered).length;
+  const drinkers = present.filter((g) => g.response?.alcohol).length;
+  const adultsPresent = present.filter((g) => !g.response?.ageGroup).length;
+  // Restrictions alimentaires des personnes présentes (pour le traiteur)
+  const diets = groups
+    .filter((grp) => grp.kind === "full")
+    .flatMap((grp) =>
+      grp.members
+        .filter((m) => m.response?.attending && m.response.diet)
+        .map((m) => ({ id: m.id, name: `${m.firstName} ${m.lastName}`, diet: m.response?.diet ?? "", foyer: grp.name })),
+    );
   const brunch = present.filter((g) => g.response?.brunch).length;
   const vinPresent = vin.filter((g) => g.response?.attending).length;
   const vinPending = vin.filter((g) => !g.response).length;
 
   const stats: [string | number, string, string?][] = [
-    [
-      full.length,
-      "Invités complets",
-      `${groups.filter((g) => g.kind === "full").length} foyer(s) · ${families.length} famille(s)`,
-    ],
-    [
-      present.length,
-      "Présents",
-      `${answered.length - present.length} absent(s) · ${kids.length} enfant(s)`,
-    ],
+    [full.length, "Invités complets", `${groups.filter((g) => g.kind === "full").length} foyer(s) · ${families.length} famille(s)`],
+    [present.length, "Présents", `${answered.length - present.length} absent(s) · ${kids.length} enfant(s)`],
     [full.length - answered.length, "En attente"],
-    [
-      `${vinPresent}/${vin.length}`,
-      "Vin d'honneur",
-      `${vinPending} en attente`,
-    ],
-    [
-      sleeping.length,
-      "Dorment sur place",
-      `dont ${sleeping.length - paying} gratuit(s) 0-3 ans`,
-    ],
-    [brunch, "Au brunch"],
-    [
-      `${paying * wedding.sleepPrice} €`,
-      "Participations",
-      `${paying} × ${wedding.sleepPrice} €`,
-    ],
+    [`${vinPresent}/${vin.length}`, "Vin d'honneur", `${vinPending} en attente`],
+    [sleeping.length, "Dorment sur place", `${covered} offert(s) · ${sleeping.length - paying - covered} gratuit(s) 0-3 ans`],
+    [brunch, "Au brunch", `${drinkers}/${adultsPresent} adulte(s) boivent de l'alcool · ${diets.length} régime(s)`],
+    [`${paying * wedding.sleepPrice} €`, "Participations", `${paying} × ${wedding.sleepPrice} €`],
     [messages.length, "Messages"],
   ];
 
   // ---- Bilan par tranche d'âge (invitations complètes, personnes présentes) ----
   const bilanRows: { label: string; age: AgeGroup | null }[] = [
     { label: "Adultes", age: null },
-    ...[...AGE_GROUPS]
-      .reverse()
-      .map((a) => ({ label: `Enfants ${a} ans`, age: a })),
+    ...[...AGE_GROUPS].reverse().map((a) => ({ label: `Enfants ${a} ans`, age: a })),
   ];
   const bilan = bilanRows.map(({ label, age }) => {
-    const people = present.filter(
-      (g) => (g.response?.ageGroup ?? null) === age,
-    );
+    const people = present.filter((g) => (g.response?.ageGroup ?? null) === age);
     return {
       label,
       present: people.length,
       sleeping: people.filter((g) => g.response?.sleepsOnSite).length,
+      covered: people.filter((g) => g.response?.sleepsOnSite && g.sleepCovered).length,
       brunch: people.filter((g) => g.response?.brunch).length,
-      paying:
-        age === "0-3"
-          ? 0
-          : people.filter((g) => g.response?.sleepsOnSite).length,
+      paying: people.filter((g) => g.response?.sleepsOnSite && paysForSleep(age, g.sleepCovered)).length,
+      alcohol: people.filter((g) => g.response?.alcohol).length,
+      diets: people.filter((g) => g.response?.diet).length,
     };
   });
   const bilanTotal = {
     present: present.length,
     sleeping: sleeping.length,
+    covered,
     brunch,
     paying,
+    alcohol: drinkers,
+    diets: diets.length,
   };
   const pendingFull = full.length - answered.length;
 
-  const yesNo = (g: Guest, v: boolean | undefined) =>
-    g.response?.attending ? (v ? "Oui" : "Non") : "—";
+  const yesNo = (g: Guest, v: boolean | undefined) => (g.response?.attending ? (v ? "Oui" : "Non") : "—");
 
   return (
     <main>
@@ -173,7 +131,7 @@ export default async function AdminPage({
       </header>
 
       <div className="page admin">
-        <nav className="admin-nav top-lg">
+        <nav className="admin-nav">
           <a href="#invites">Invités</a>
           <a href="#ajouter">Ajouter</a>
           <a href="#bilan">Bilan</a>
@@ -213,9 +171,7 @@ export default async function AdminPage({
 
         <div className="table-wrap">
           {groups.length === 0 ? (
-            <p className="empty">
-              Aucun invité pour le moment. Ajoutez votre liste ci-dessus.
-            </p>
+            <p className="empty">Aucun invité pour le moment. Ajoutez votre liste ci-dessus.</p>
           ) : (
             <table>
               <thead>
@@ -226,6 +182,8 @@ export default async function AdminPage({
                   <th>Âge</th>
                   <th>Dort sur place</th>
                   <th>Brunch</th>
+                  <th>Alcool</th>
+                  <th>Régime</th>
                   <th>Répondu le</th>
                   <th />
                 </tr>
@@ -237,37 +195,29 @@ export default async function AdminPage({
                     <Fragment key={block.foyers[0].id}>
                       {block.fam && (
                         <tr className="family-row">
-                          <td colSpan={8}>
+                          <td colSpan={10}>
                             <strong>{block.fam}</strong>{" "}
                             <span className="muted">
-                              · {block.foyers.length} foyer(s) · {people.length}{" "}
-                              pers. · {people.filter((m) => m.response).length}/
-                              {people.length} réponse(s)
+                              · {block.foyers.length} foyer(s) · {people.length} pers. ·{" "}
+                              {people.filter((m) => m.response).length}/{people.length} réponse(s)
                             </span>
                           </td>
                         </tr>
                       )}
                       {block.foyers.map((grp) => {
-                        const done = grp.members.filter(
-                          (m) => m.response,
-                        ).length;
+                        const done = grp.members.filter((m) => m.response).length;
                         return (
                           <Fragment key={grp.id}>
-                            <tr
-                              className={`group-row ${block.fam ? "in-family" : ""}`}
-                            >
-                              <td colSpan={8}>
+                            <tr className={`group-row ${block.fam ? "in-family" : ""}`}>
+                              <td colSpan={10}>
                                 <div className="group-head">
                                   <span>
                                     <strong>{grp.name}</strong>
                                     <span className={`type-badge ${grp.kind}`}>
-                                      {grp.kind === "vin"
-                                        ? "Vin d'honneur"
-                                        : "Complète"}
+                                      {grp.kind === "vin" ? "Vin d'honneur" : "Complète"}
                                     </span>{" "}
                                     <span className="muted">
-                                      · {grp.members.length} pers. · {done}/
-                                      {grp.members.length} réponse(s)
+                                      · {grp.members.length} pers. · {done}/{grp.members.length} réponse(s)
                                     </span>
                                   </span>
                                   <GroupActions
@@ -296,28 +246,38 @@ export default async function AdminPage({
                                       <Status g={g} />
                                     </td>
                                     <td>
-                                      {grp.kind === "full" &&
-                                      g.response?.attending
+                                      {grp.kind === "full" && g.response?.attending
                                         ? g.response.ageGroup
                                           ? `Enfant ${g.response.ageGroup}`
                                           : "Adulte"
                                         : "—"}
                                     </td>
                                     <td>
-                                      {grp.kind === "full"
-                                        ? yesNo(g, g.response?.sleepsOnSite)
-                                        : "—"}
+                                      {grp.kind === "full" ? yesNo(g, g.response?.sleepsOnSite) : "—"}
+                                      {grp.kind === "full" && (
+                                        <form action={toggleSleepCoveredAction} className="covered-form">
+                                          <input type="hidden" name="token" value={token} />
+                                          <input type="hidden" name="id" value={g.id} />
+                                          <input type="hidden" name="covered" value={g.sleepCovered ? "0" : "1"} />
+                                          <button
+                                            className={`covered-btn ${g.sleepCovered ? "on" : ""}`}
+                                            title="Dodo pris en charge par les mariés"
+                                          >
+                                            {g.sleepCovered ? "✓ Offert" : "Offrir"}
+                                          </button>
+                                        </form>
+                                      )}
                                     </td>
+                                    <td>{grp.kind === "full" ? yesNo(g, g.response?.brunch) : "—"}</td>
                                     <td>
-                                      {grp.kind === "full"
-                                        ? yesNo(g, g.response?.brunch)
+                                      {grp.kind === "full" && g.response?.attending && !g.response.ageGroup
+                                        ? g.response.alcohol
+                                          ? "Oui"
+                                          : "Non"
                                         : "—"}
                                     </td>
-                                    <td>
-                                      {g.response
-                                        ? fmtDateTime(g.response.respondedAt)
-                                        : "—"}
-                                    </td>
+                                    <td className="diet-cell">{g.response?.diet || "—"}</td>
+                                    <td>{g.response ? fmtDateTime(g.response.respondedAt) : "—"}</td>
                                   </>
                                 }
                               />
@@ -343,8 +303,11 @@ export default async function AdminPage({
                 <th>Tranche d&apos;âge</th>
                 <th>Présents au mariage</th>
                 <th>Dorment sur place</th>
+                <th>dont offerts</th>
                 <th>dont payants</th>
                 <th>Brunch</th>
+                <th>Alcool</th>
+                <th>Régimes</th>
               </tr>
             </thead>
             <tbody>
@@ -353,29 +316,47 @@ export default async function AdminPage({
                   <td>{r.label}</td>
                   <td>{r.present}</td>
                   <td>{r.sleeping}</td>
+                  <td>{r.covered}</td>
                   <td>{r.paying}</td>
                   <td>{r.brunch}</td>
+                  <td>{r.label === "Adultes" ? r.alcohol : "—"}</td>
+                  <td>{r.diets}</td>
                 </tr>
               ))}
               <tr className="bilan-total">
                 <td>Total</td>
                 <td>{bilanTotal.present}</td>
                 <td>{bilanTotal.sleeping}</td>
+                <td>{bilanTotal.covered}</td>
                 <td>
-                  {bilanTotal.paying} ({bilanTotal.paying * wedding.sleepPrice}{" "}
-                  €)
+                  {bilanTotal.paying} ({bilanTotal.paying * wedding.sleepPrice} €)
                 </td>
                 <td>{bilanTotal.brunch}</td>
+                <td>{bilanTotal.alcohol}</td>
+                <td>{bilanTotal.diets}</td>
               </tr>
             </tbody>
           </table>
         </div>
         <p className="hint bilan-note">
-          Basé sur les réponses reçues des invitations complètes. Encore{" "}
-          {pendingFull} personne(s) en attente de réponse. Cérémonie + vin
-          d&apos;honneur : {vinPresent} présent(s) en plus ({vinPending} en
-          attente).
+          Basé sur les réponses reçues des invitations complètes. Encore {pendingFull} personne(s) en attente de
+          réponse. Cérémonie + vin d&apos;honneur : {vinPresent} présent(s) en plus ({vinPending} en attente).
         </p>
+
+        <div className="toolbar">
+          <h3>Restrictions alimentaires ({diets.length})</h3>
+        </div>
+        {diets.length === 0 ? (
+          <p className="empty card">Aucune restriction signalée pour le moment.</p>
+        ) : (
+          <ul className="diet-list">
+            {diets.map((d) => (
+              <li key={d.id}>
+                <strong>{d.name}</strong> <span>· {d.foyer}</span> : {d.diet}
+              </li>
+            ))}
+          </ul>
+        )}
 
         <div className="toolbar" id="prestataires">
           <h3>Prestataires ({vendors.length})</h3>
@@ -399,12 +380,7 @@ export default async function AdminPage({
                 {[...vendors]
                   .sort((a, b) => a.company.localeCompare(b.company, "fr"))
                   .map((v) => (
-                    <VendorRow
-                      key={v.id}
-                      token={token}
-                      vendor={v}
-                      updatedLabel={fmtDateTime(v.updatedAt)}
-                    />
+                    <VendorRow key={v.id} token={token} vendor={v} updatedLabel={fmtDateTime(v.updatedAt)} />
                   ))}
               </tbody>
             </table>

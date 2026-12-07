@@ -10,6 +10,8 @@ export type GuestResponse = {
   ageGroup: AgeGroup | null; // null = adulte
   sleepsOnSite: boolean;
   brunch: boolean; // présent au brunch du lendemain
+  diet?: string; // restrictions alimentaires / allergies (texte libre, "" si aucune)
+  alcohol?: boolean; // boit de l'alcool (adultes uniquement)
   respondedAt: string; // ISO
 };
 
@@ -18,6 +20,7 @@ export type Guest = {
   firstName: string;
   lastName: string;
   role?: Role; // rôle dans le foyer (absent = données anciennes)
+  sleepCovered?: boolean; // dodo pris en charge par les mariés
   response: GuestResponse | null; // null = pas encore répondu
 };
 
@@ -294,6 +297,8 @@ export type Answer = {
   ageGroup: AgeGroup | null;
   sleepsOnSite: boolean;
   brunch: boolean;
+  diet: string;
+  alcohol: boolean;
 };
 
 /**
@@ -319,11 +324,22 @@ export function recordResponses(
         ageGroup: full && coming ? a.ageGroup : null,
         sleepsOnSite: full && coming && a.sleepsOnSite,
         brunch: full && coming && a.brunch,
+        diet: full && coming ? a.diet : "",
+        alcohol: full && coming && !a.ageGroup && a.alcohol,
         respondedAt: now,
       };
       saved.push(member.id);
     }
     return { result: { group, saved }, save: saved.length > 0 };
+  });
+}
+
+/** Admin : indique si le dodo de cette personne est offert par les mariés. */
+export function setSleepCovered(guestId: string, covered: boolean): Promise<void> {
+  return mutateGroups((groups) => {
+    const member = groups.flatMap((g) => g.members).find((m) => m.id === guestId);
+    if (member) member.sleepCovered = covered;
+    return { result: undefined, save: !!member };
   });
 }
 

@@ -1,7 +1,7 @@
 "use server";
 
 import { addMessage, groupFamily, guestRole, recordResponses, searchGroups, type Answer, type Group } from "@/lib/storage";
-import { isAgeGroup, type AgeGroup, type InvitationType, type Role } from "@/lib/shared";
+import { DIET_MAX, isAgeGroup, type AgeGroup, type InvitationType, type Role } from "@/lib/shared";
 import { normalize } from "@/lib/text";
 
 export type FamilyMember = {
@@ -9,7 +9,15 @@ export type FamilyMember = {
   firstName: string;
   lastName: string;
   role: Role;
-  response: { attending: boolean; ageGroup: AgeGroup | null; sleepsOnSite: boolean; brunch: boolean } | null;
+  sleepCovered: boolean;
+  response: {
+    attending: boolean;
+    ageGroup: AgeGroup | null;
+    sleepsOnSite: boolean;
+    brunch: boolean;
+    diet: string;
+    alcohol: boolean;
+  } | null;
 };
 
 /** Un foyer, avec le nom de sa famille principale (affiché en titre dans les résultats). */
@@ -23,12 +31,15 @@ const toFamily = (g: Group): Family => ({
     firstName: m.firstName,
     lastName: m.lastName,
     role: guestRole(m, i),
+    sleepCovered: !!m.sleepCovered,
     response: m.response
       ? {
           attending: m.response.attending,
           ageGroup: m.response.ageGroup ?? null,
           sleepsOnSite: m.response.sleepsOnSite,
           brunch: m.response.brunch ?? false,
+          diet: m.response.diet ?? "",
+          alcohol: m.response.alcohol ?? false,
         }
       : null,
   })),
@@ -57,6 +68,8 @@ export async function submitFamily(
       typeof a.attending !== "boolean" ||
       typeof a.sleepsOnSite !== "boolean" ||
       typeof a.brunch !== "boolean" ||
+      typeof a.alcohol !== "boolean" ||
+      typeof a.diet !== "string" ||
       !(a.ageGroup === null || isAgeGroup(a.ageGroup))
     ) {
       return { ok: false };
@@ -67,6 +80,8 @@ export async function submitFamily(
       ageGroup: a.ageGroup,
       sleepsOnSite: a.sleepsOnSite,
       brunch: a.brunch,
+      diet: a.diet.trim().slice(0, DIET_MAX),
+      alcohol: a.alcohol,
     });
   }
   const res = await recordResponses(groupId, clean);

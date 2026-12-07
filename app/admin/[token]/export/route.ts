@@ -11,7 +11,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ token: 
   if (!isValidToken(token)) return new Response("Not found", { status: 404 });
 
   const groups = await listGroups();
-  const header = ["Famille principale", "Foyer", "Rôle", "Invitation", "Nom", "Prénom", "Statut", "Âge", "Dort sur place", "Brunch", "Répondu le"];
+  const header = ["Famille principale", "Foyer", "Rôle", "Invitation", "Nom", "Prénom", "Statut", "Âge", "Dort sur place", "Dodo offert", "Brunch", "Alcool", "Restrictions alimentaires", "Répondu le"];
   const rows = groups.flatMap((grp) => {
     const full = groupType(grp) === "full";
     return grp.members.map((g, i) => {
@@ -29,7 +29,10 @@ export async function GET(_req: Request, { params }: { params: Promise<{ token: 
         status,
         age,
         yesNo(r?.sleepsOnSite),
+        full ? (g.sleepCovered ? "Oui" : "Non") : "",
         yesNo(r?.brunch),
+        full && r?.attending && !r.ageGroup ? (r.alcohol ? "Oui" : "Non") : "",
+        r?.diet ?? "",
         r?.respondedAt ?? "",
       ]
         .map(cell)

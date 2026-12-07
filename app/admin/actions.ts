@@ -12,6 +12,7 @@ import {
   resetResponse,
   setGroupFamily,
   setGroupType,
+  setSleepCovered,
   updateGuest,
 } from "@/lib/storage";
 import { isValidToken } from "@/lib/admin";
@@ -99,6 +100,14 @@ export async function setGroupFamilyAction(formData: FormData): Promise<void> {
   if (!isValidToken(token) || !groupId) return;
   const family = str(formData.get("family")).slice(0, 80);
   await setGroupFamily(groupId, family || null);
+  refresh(token);
+}
+
+export async function toggleSleepCoveredAction(formData: FormData): Promise<void> {
+  const token = str(formData.get("token"));
+  const id = str(formData.get("id"));
+  if (!isValidToken(token) || !id) return;
+  await setSleepCovered(id, str(formData.get("covered")) === "1");
   refresh(token);
 }
 

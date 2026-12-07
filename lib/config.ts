@@ -26,5 +26,5 @@ export const wedding = {
   roomsFrom: "16h30",
 
   // Contact affiché en complément du formulaire (laisser "" pour ne pas l'afficher)
-  contact: "Posez votre question dans le formulaire prévu à cet effet",
+  contact: "",
 };
